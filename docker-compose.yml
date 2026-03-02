@@ -1,27 +1,58 @@
 services:
-  pet-api:
-    build: ./pet-api
-    container_name: pet-api
+  pet-api-py:
+    build: ./pet-api-py
+    container_name: pet-api-py
     ports:
       - "8000:8000"
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=pet-api
+      - OTEL_SERVICE_NAME=pet-api-py
     depends_on:
       otel-collector:
         condition: service_healthy
     restart: always
     networks:
       - ai-sre
-    
-  pet-worker:
-    build: ./pet-worker
-    container_name: pet-worker
+
+  pet-worker-py:
+    build: ./pet-worker-py
+    container_name: pet-worker-py
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_SERVICE_NAME=pet-worker
+      - OTEL_SERVICE_NAME=pet-worker-py
+      - PET_API_URL=http://pet-api-py:8000
     depends_on:
-      pet-api:
+      pet-api-py:
+        condition: service_started
+      otel-collector:
+        condition: service_healthy
+    networks:
+      - ai-sre
+
+  pet-api-java:
+    build: ./pet-api-java
+    container_name: pet-api-java
+    ports:
+      - "8080:8080"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=pet-api-java
+    depends_on:
+      otel-collector:
+        condition: service_healthy
+    restart: always
+    networks:
+      - ai-sre
+
+  pet-worker-java:
+    build: ./pet-worker-java
+    container_name: pet-worker-java
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=pet-worker-java
+      - PET_API_URL=http://pet-api-java:8080
+    depends_on:
+      pet-api-java:
         condition: service_started
       otel-collector:
         condition: service_healthy
@@ -38,65 +69,69 @@ services:
       - "4318:4318"
     healthcheck:
       test: ["CMD", "/otelcol-contrib", "--version"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 5s
-    networks:
-      - ai-sre
-
-  mimir:
-    image: grafana/mimir:latest
-    container_name: mimir
-    command: ["-config.file=/etc/mimir/mimir.yaml"]
-    volumes:
-      - ./mimir/mimir.yaml:/etc/mimir/mimir.yaml
-      - mimir-data:/data
-    ports:
-      - "9009:9009"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     networks:
       - ai-sre
 
   tempo:
     image: grafana/tempo:latest
     container_name: tempo
-    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    command: ["-config.file=/etc/tempo.yaml"]
     volumes:
-      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml
+      - ./tempo/tempo.yaml:/etc/tempo.yaml
       - ./tempo-data:/tmp/tempo
     ports:
       - "3200:3200"
       - "4317:4317"
     networks:
       - ai-sre
+
+  mimir:
+    image: grafana/mimir:latest
+    container_name: mimir
+    command: ["-config.file=/etc/mimir.yaml"]
+    volumes:
+      - ./mimir/mimir.yaml:/etc/mimir.yaml
+      - mimir-data:/data
+    ports:
+      - "9009:9009"
+    networks:
+      - ai-sre
+
   loki:
-      image: grafana/loki:latest
-      ports:
-        - "3100:3100"
-      volumes:
-        - ./loki/loki.yaml:/etc/loki/local-config.yaml
-      command: -config.file=/etc/loki/local-config.yaml
-      healthcheck:
-        test: ["CMD", "/usr/bin/loki", "-version"]
-        interval: 10s
-        timeout: 5s
-        retries: 10
-        start_period: 10s
-      networks:
-        - ai-sre
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/local-config.yaml
+    command: -config.file=/etc/loki/local-config.yaml
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-version"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - ai-sre
+
   promtail:
-      image: grafana/promtail:latest
-      container_name: promtail
-      depends_on:
-        loki:
-          condition: service_healthy
-      volumes:
-        - /var/lib/docker/containers:/var/lib/docker/containers:ro
-        - promtail-positions:/promtail
-        - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml
-      command: -config.file=/etc/promtail/promtail.yaml
-      networks:
-        - ai-sre
+    image: grafana/promtail:latest
+    container_name: promtail
+    depends_on:
+      loki:
+        condition: service_healthy
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - promtail-positions:/promtail
+      - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml
+    command: -config.file=/etc/promtail/promtail.yaml
+    networks:
+      - ai-sre
+
   blackbox-exporter:
     image: prom/blackbox-exporter:latest
     container_name: blackbox-exporter
@@ -128,8 +163,8 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MIMIR_QUERY=http://mimir:9009/prometheus/api/v1/query
-      - TARGET_QUERY=probe_success{job="pet-api-healthcheck",instance="http://pet-api:8000/health"}
-      - TARGET_CONTAINER=pet-api
+      - TARGET_QUERY=${TARGET_QUERY:-probe_success{job="pet-api-py-healthcheck",instance="http://pet-api-py:8000/health"}}
+      - TARGET_CONTAINER=${TARGET_CONTAINER:-pet-api-py}
       - CHECK_INTERVAL_SECONDS=15
       - RESTART_COOLDOWN_SECONDS=45
     volumes:
@@ -139,22 +174,71 @@ services:
         condition: service_started
       prometheus:
         condition: service_started
-      pet-api:
+      pet-api-py:
         condition: service_started
     networks:
       - ai-sre
+
+  ai-agent-java:
+    build: ./ai-agent
+    container_name: ai-agent-java
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MIMIR_QUERY=http://mimir:9009/prometheus/api/v1/query
+      - TARGET_QUERY=probe_success{job="pet-api-java-healthcheck",instance="http://pet-api-java:8080/health"}
+      - TARGET_CONTAINER=pet-api-java
+      - CHECK_INTERVAL_SECONDS=15
+      - RESTART_COOLDOWN_SECONDS=45
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mimir:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      pet-api-java:
+        condition: service_started
+    networks:
+      - ai-sre
+
+  ai-agent-both:
+    build: ./ai-agent
+    container_name: ai-agent-both
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MIMIR_QUERY=http://mimir:9009/prometheus/api/v1/query
+      - TARGETS_JSON=[{"name":"python","container":"pet-api-py","query":"probe_success{job=\"pet-api-py-healthcheck\",instance=\"http://pet-api-py:8000/health\"}"},{"name":"java","container":"pet-api-java","query":"probe_success{job=\"pet-api-java-healthcheck\",instance=\"http://pet-api-java:8080/health\"}"}]
+      - CHECK_INTERVAL_SECONDS=15
+      - RESTART_COOLDOWN_SECONDS=45
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mimir:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      pet-api-py:
+        condition: service_started
+      pet-api-java:
+        condition: service_started
+    networks:
+      - ai-sre
+
   error-generator:
     build: ./error-generator
     container_name: error-generator
     depends_on:
-      pet-api:
+      pet-api-py:
         condition: service_started
     environment:
       - ERROR_INTERVAL_SECONDS=8
+      - PET_API_URL=${ERROR_TARGET_URL:-http://pet-api-py:8000}
     networks:
       - ai-sre
+
   grafana:
     image: grafana/grafana:latest
+    container_name: grafana
     ports:
       - "3000:3000"
     environment:
@@ -172,5 +256,4 @@ networks:
 
 volumes:
   mimir-data:
-  tempo-data:
   promtail-positions:

@@ -1,0 +1,119 @@
+{
+  "id": null,
+  "uid": "java-app",
+  "title": "Java App",
+  "tags": ["ai-sre", "java"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Java API Health",
+      "id": 1,
+      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "mimir"},
+      "targets": [
+        {
+          "expr": "probe_success{job=\"pet-api-java-healthcheck\",instance=\"http://pet-api-java:8080/health\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Java API Health Timeline",
+      "id": 2,
+      "gridPos": {"h": 5, "w": 18, "x": 6, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "mimir"},
+      "targets": [
+        {
+          "expr": "probe_success{job=\"pet-api-java-healthcheck\",instance=\"http://pet-api-java:8080/health\"}",
+          "refId": "A",
+          "legendFormat": "pet-api-java"
+        }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "Java Worker and API Logs",
+      "id": 3,
+      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "{job=\"docker\"} |~ \"pet-api-java|pet-worker-java\"",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Java Auto-Restarts (2m)",
+      "id": 4,
+      "gridPos": {"h": 5, "w": 12, "x": 12, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "sum(count_over_time({job=\"docker\"} | json | stream=\"stdout\" | log=~\".*pet-api-java DOWN\\\\. Restarting\\\\.\\\\.\\\\..*\" [2m]))",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "type": "logs",
+      "title": "Demo Errors",
+      "id": 5,
+      "gridPos": {"h": 5, "w": 12, "x": 12, "y": 10},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "{job=\"docker\"} |= \"DEMO_ERROR\"",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      }
+    }
+  ],
+  "templating": {"list": []},
+  "annotations": {"list": []},
+  "time": {"from": "now-15m", "to": "now"},
+  "editable": true,
+  "graphTooltip": 1,
+  "fiscalYearStartMonth": 0,
+  "weekStart": ""
+}

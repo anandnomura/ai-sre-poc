@@ -6,6 +6,7 @@ import traceback
 import requests
 
 interval = int(os.getenv("ERROR_INTERVAL_SECONDS", "8"))
+pet_api_url = os.getenv("PET_API_URL", "http://pet-api-py:8000")
 
 while True:
     try:
@@ -17,7 +18,7 @@ while True:
 
     try:
         # Optional noisy call to show HTTP-side failures occasionally.
-        requests.get("http://pet-api:8000/does-not-exist", timeout=2)
+        requests.get(f"{pet_api_url}/does-not-exist", timeout=2)
     except Exception as exc:
         print(f"DEMO_ERROR: request failure: {exc}", flush=True)
 

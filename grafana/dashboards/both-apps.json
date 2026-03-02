@@ -1,0 +1,137 @@
+{
+  "id": null,
+  "uid": "both-apps",
+  "title": "Both Apps",
+  "tags": ["ai-sre", "python", "java"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Python API Health",
+      "id": 1,
+      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "mimir"},
+      "targets": [
+        {
+          "expr": "probe_success{job=\"pet-api-py-healthcheck\",instance=\"http://pet-api-py:8000/health\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Java API Health",
+      "id": 2,
+      "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "mimir"},
+      "targets": [
+        {
+          "expr": "probe_success{job=\"pet-api-java-healthcheck\",instance=\"http://pet-api-java:8080/health\"}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""},
+        "orientation": "auto",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "API Health Timeline",
+      "id": 3,
+      "gridPos": {"h": 5, "w": 12, "x": 12, "y": 0},
+      "datasource": {"type": "prometheus", "uid": "mimir"},
+      "targets": [
+        {
+          "expr": "probe_success{job=\"pet-api-py-healthcheck\",instance=\"http://pet-api-py:8000/health\"}",
+          "refId": "A",
+          "legendFormat": "python"
+        },
+        {
+          "expr": "probe_success{job=\"pet-api-java-healthcheck\",instance=\"http://pet-api-java:8080/health\"}",
+          "refId": "B",
+          "legendFormat": "java"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Log Rate (all containers)",
+      "id": 4,
+      "gridPos": {"h": 5, "w": 12, "x": 0, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "sum(count_over_time({job=\"docker\"}[1m]))",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "logs",
+      "title": "Python + Java App Logs",
+      "id": 5,
+      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 5},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "{job=\"docker\"} |~ \"pet-api-py|pet-worker-py|pet-api-java|pet-worker-java\"",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "type": "logs",
+      "title": "AI Agent Restart Actions",
+      "id": 6,
+      "gridPos": {"h": 5, "w": 24, "x": 0, "y": 15},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "targets": [
+        {
+          "expr": "{job=\"docker\"} | json | stream=\"stdout\" | log=~\".*DOWN\\\\. Restarting\\\\.|.*Restart attempted\\\\.|.*still down, waiting for cooldown\\\\..*\"",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": true,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      }
+    }
+  ],
+  "templating": {"list": []},
+  "annotations": {"list": []},
+  "time": {"from": "now-15m", "to": "now"},
+  "editable": true,
+  "graphTooltip": 1,
+  "fiscalYearStartMonth": 0,
+  "weekStart": ""
+}
