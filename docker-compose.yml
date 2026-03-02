@@ -1,0 +1,176 @@
+services:
+  pet-api:
+    build: ./pet-api
+    container_name: pet-api
+    ports:
+      - "8000:8000"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=pet-api
+    depends_on:
+      otel-collector:
+        condition: service_healthy
+    restart: always
+    networks:
+      - ai-sre
+    
+  pet-worker:
+    build: ./pet-worker
+    container_name: pet-worker
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=pet-worker
+    depends_on:
+      pet-api:
+        condition: service_started
+      otel-collector:
+        condition: service_healthy
+    networks:
+      - ai-sre
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml
+    ports:
+      - "4318:4318"
+    healthcheck:
+      test: ["CMD", "/otelcol-contrib", "--version"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      - ai-sre
+
+  mimir:
+    image: grafana/mimir:latest
+    container_name: mimir
+    command: ["-config.file=/etc/mimir/mimir.yaml"]
+    volumes:
+      - ./mimir/mimir.yaml:/etc/mimir/mimir.yaml
+      - mimir-data:/data
+    ports:
+      - "9009:9009"
+    networks:
+      - ai-sre
+
+  tempo:
+    image: grafana/tempo:latest
+    container_name: tempo
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml
+      - ./tempo-data:/tmp/tempo
+    ports:
+      - "3200:3200"
+      - "4317:4317"
+    networks:
+      - ai-sre
+  loki:
+      image: grafana/loki:latest
+      ports:
+        - "3100:3100"
+      volumes:
+        - ./loki/loki.yaml:/etc/loki/local-config.yaml
+      command: -config.file=/etc/loki/local-config.yaml
+      healthcheck:
+        test: ["CMD", "/usr/bin/loki", "-version"]
+        interval: 10s
+        timeout: 5s
+        retries: 10
+        start_period: 10s
+      networks:
+        - ai-sre
+  promtail:
+      image: grafana/promtail:latest
+      container_name: promtail
+      depends_on:
+        loki:
+          condition: service_healthy
+      volumes:
+        - /var/lib/docker/containers:/var/lib/docker/containers:ro
+        - promtail-positions:/promtail
+        - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml
+      command: -config.file=/etc/promtail/promtail.yaml
+      networks:
+        - ai-sre
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    container_name: blackbox-exporter
+    ports:
+      - "9115:9115"
+    networks:
+      - ai-sre
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    depends_on:
+      mimir:
+        condition: service_started
+      blackbox-exporter:
+        condition: service_started
+    ports:
+      - "9090:9090"
+    networks:
+      - ai-sre
+
+  ai-agent:
+    build: ./ai-agent
+    container_name: ai-agent
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MIMIR_QUERY=http://mimir:9009/prometheus/api/v1/query
+      - TARGET_QUERY=probe_success{job="pet-api-healthcheck",instance="http://pet-api:8000/health"}
+      - TARGET_CONTAINER=pet-api
+      - CHECK_INTERVAL_SECONDS=15
+      - RESTART_COOLDOWN_SECONDS=45
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mimir:
+        condition: service_started
+      prometheus:
+        condition: service_started
+      pet-api:
+        condition: service_started
+    networks:
+      - ai-sre
+  error-generator:
+    build: ./error-generator
+    container_name: error-generator
+    depends_on:
+      pet-api:
+        condition: service_started
+    environment:
+      - ERROR_INTERVAL_SECONDS=8
+    networks:
+      - ai-sre
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    networks:
+      - ai-sre
+
+networks:
+  ai-sre:
+    driver: bridge
+
+volumes:
+  mimir-data:
+  tempo-data:
+  promtail-positions:
